@@ -8,6 +8,34 @@ sudo -v
 # Keep-alive: update existing `sudo` time stamp until `osx.sh` has finished
 while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
 
+# Helper function to ensure Safari preferences can be written
+setup_safari_prefs() {
+    # Ensure Safari has been launched at least once to create its preference files
+    if [ ! -f ~/Library/Preferences/com.apple.Safari.plist ]; then
+        echo "Safari preferences not found. Launching Safari briefly to initialize preferences..."
+        open -a Safari
+        sleep 2
+        killall Safari 2>/dev/null
+        sleep 1
+    fi
+}
+
+# Helper function to safely write defaults with better error handling
+safe_defaults_write() {
+    local domain="$1"
+    local key="$2" 
+    local type="$3"
+    local value="$4"
+    local description="$5"
+    
+    if defaults write "$domain" "$key" "$type" "$value" 2>/dev/null; then
+        return 0
+    else
+        echo "Warning: Could not set $description"
+        return 1
+    fi
+}
+
 ###############################################################################
 # General UI/UX                                                               #
 ###############################################################################
@@ -25,7 +53,9 @@ while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
 sudo nvram SystemAudioVolume=" "
 
 # Disable transparency in the menu bar and elsewhere on Yosemite
-defaults write com.apple.universalaccess reduceTransparency -bool true
+# Note: This setting may require System Preferences to be closed first
+killall "System Preferences" 2>/dev/null
+defaults write com.apple.universalaccess reduceTransparency -bool true 2>/dev/null || echo "Warning: Could not set reduceTransparency (requires System Preferences restart)"
 
 # Menu bar: hide the Time Machine, Volume, and User icons
 for domain in ~/Library/Preferences/ByHost/com.apple.systemuiserver.*; do
@@ -115,7 +145,8 @@ sudo systemsetup -setcomputersleep Off > /dev/null
 defaults write com.apple.SoftwareUpdate ScheduleFrequency -int 1
 
 # Disable Notification Center and remove the menu bar icon
-launchctl unload -w /System/Library/LaunchAgents/com.apple.notificationcenterui.plist 2> /dev/null
+# Note: Using bootout instead of deprecated unload command
+launchctl bootout gui/$(id -u) /System/Library/LaunchAgents/com.apple.notificationcenterui.plist 2> /dev/null
 
 # Disable smart quotes as they’re annoying when typing code
 defaults write NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled -bool false
@@ -135,7 +166,8 @@ defaults write NSGlobalDomain NSAutomaticDashSubstitutionEnabled -bool false
 ###############################################################################
 
 # Disable local Time Machine snapshots
-sudo tmutil disablelocal
+# Note: disablelocal is deprecated and no longer needed in modern macOS
+# sudo tmutil disablelocal
 
 # Disable hibernation (speeds up entering sleep mode)
 sudo pmset -a hibernatemode 0
@@ -165,8 +197,12 @@ defaults write com.apple.driver.AppleBluetoothMultitouch.trackpad TrackpadRightC
 defaults -currentHost write NSGlobalDomain com.apple.trackpad.trackpadCornerClickBehavior -int 1
 defaults -currentHost write NSGlobalDomain com.apple.trackpad.enableSecondaryClick -bool true
 
-# Disable “natural” (Lion-style) scrolling
+# Disable "natural" (Lion-style) scrolling
 defaults write NSGlobalDomain com.apple.swipescrolldirection -bool false
+
+# Enable 3 finger drag
+defaults write com.apple.driver.AppleBluetoothMultitouch.trackpad TrackpadThreeFingerDrag -bool true
+defaults write com.apple.AppleMultitouchTrackpad TrackpadThreeFingerDrag -bool true
 
 # Increase sound quality for Bluetooth headphones/headsets
 defaults write com.apple.BluetoothAudioAgent "Apple Bitpool Min (editable)" -int 40
@@ -176,10 +212,12 @@ defaults write com.apple.BluetoothAudioAgent "Apple Bitpool Min (editable)" -int
 defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
 
 # Use scroll gesture with the Ctrl (^) modifier key to zoom
-defaults write com.apple.universalaccess closeViewScrollWheelToggle -bool true
-defaults write com.apple.universalaccess HIDScrollZoomModifierMask -int 262144
+# Note: These accessibility settings may require System Preferences to be closed
+killall "System Preferences" 2>/dev/null
+defaults write com.apple.universalaccess closeViewScrollWheelToggle -bool true 2>/dev/null || echo "Warning: Could not set closeViewScrollWheelToggle (may require manual accessibility permissions)"
+defaults write com.apple.universalaccess HIDScrollZoomModifierMask -int 262144 2>/dev/null || echo "Warning: Could not set HIDScrollZoomModifierMask (may require manual accessibility permissions)"
 # Follow the keyboard focus while zoomed in
-defaults write com.apple.universalaccess closeViewZoomFollowsFocus -bool true
+defaults write com.apple.universalaccess closeViewZoomFollowsFocus -bool true 2>/dev/null || echo "Warning: Could not set closeViewZoomFollowsFocus (may require manual accessibility permissions)"
 
 # Disable press-and-hold for keys in favor of key repeat
 defaults write NSGlobalDomain ApplePressAndHoldEnabled -bool false
@@ -200,8 +238,10 @@ defaults write NSGlobalDomain InitialKeyRepeat -int 15
 # Disable auto-correct
 defaults write NSGlobalDomain NSAutomaticSpellingCorrectionEnabled -bool false
 
-# Stop iTunes from responding to the keyboard media keys
-#launchctl unload -w /System/Library/LaunchAgents/com.apple.rcd.plist 2> /dev/null
+# Stop Music app (formerly iTunes) from responding to the keyboard media keys
+# Note: iTunes was replaced by Music app in macOS Catalina
+# The exact plist path may have changed - verify before uncommenting
+#launchctl bootout gui/$(id -u) /System/Library/LaunchAgents/com.apple.rcd.plist 2> /dev/null
 
 ###############################################################################
 # Screen                                                                      #
@@ -215,7 +255,7 @@ defaults write com.apple.screensaver askForPasswordDelay -int 0
 #defaults write com.apple.screencapture location -string "${HOME}/Desktop"
 
 # Save screenshots to the Pictures/Screenshots
-mkdir ${HOME}/Pictures/Screenshots
+mkdir -p ${HOME}/Pictures/Screenshots 2>/dev/null
 defaults write com.apple.screencapture location -string "${HOME}/Pictures/Screenshots"
 
 # Save screenshots in PNG format (other options: BMP, GIF, JPG, PDF, TIFF)
@@ -331,7 +371,8 @@ defaults write com.apple.finder EmptyTrashSecurely -bool true
 defaults write com.apple.NetworkBrowser BrowseAllInterfaces -bool true
 
 # Enable the MacBook Air SuperDrive on any Mac
-sudo nvram boot-args="mbasd=1"
+# Note: This may fail on newer Macs with System Integrity Protection (SIP)
+sudo nvram boot-args="mbasd=1" 2>/dev/null || echo "Warning: Could not set boot-args (likely due to SIP restrictions)"
 
 # Show the ~/Library folder
 chflags nohidden ~/Library
@@ -384,11 +425,11 @@ defaults write com.apple.dock expose-animation-duration -float 0.1
 # (i.e. use the old Exposé behavior instead)
 defaults write com.apple.dock expose-group-by-app -bool false
 
-# Disable Dashboard
+# Dashboard was removed in macOS Big Sur - these settings are no longer needed
 #defaults write com.apple.dashboard mcx-disabled -bool true
 
-# Don’t show Dashboard as a Space
-defaults write com.apple.dock dashboard-in-overlay -bool true
+# Dashboard was removed in macOS Big Sur - this setting is no longer needed
+# defaults write com.apple.dock dashboard-in-overlay -bool true
 
 # Don’t automatically rearrange Spaces based on most recent use
 defaults write com.apple.dock mru-spaces -bool false
@@ -408,10 +449,19 @@ defaults write com.apple.dock autohide -bool true
 #defaults write com.apple.dock showLaunchpadGestureEnabled -int 0
 
 # Reset Launchpad, but keep the desktop wallpaper intact
+# Create the Dock directory if it doesn't exist
+mkdir -p "${HOME}/Library/Application Support/Dock"
 find "${HOME}/Library/Application Support/Dock" -name "*-*.db" -maxdepth 1 -delete
 
 # Add iOS Simulator to Launchpad
-sudo ln -sf "/Applications/Xcode.app/Contents/Developer/Applications/iOS Simulator.app" "/Applications/iOS Simulator.app"
+# Note: iOS Simulator path may vary between Xcode versions - verify path before running
+# Modern Xcode versions may have the simulator at:
+# /Applications/Xcode.app/Contents/Developer/Applications/Simulator.app
+if [ -e "/Applications/Xcode.app/Contents/Developer/Applications/iOS Simulator.app" ]; then
+    sudo ln -sf "/Applications/Xcode.app/Contents/Developer/Applications/iOS Simulator.app" "/Applications/iOS Simulator.app"
+elif [ -e "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app" ]; then
+    sudo ln -sf "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app" "/Applications/iOS Simulator.app"
+fi
 
 # Add a spacer to the left side of the Dock (where the applications are)
 #defaults write com.apple.dock persistent-apps -array-add '{tile-data={}; tile-type="spacer-tile";}'
@@ -444,48 +494,60 @@ defaults write com.apple.dock wvous-bl-modifier -int 0
 # Safari & WebKit                                                             #
 ###############################################################################
 
-# Privacy: don’t send search queries to Apple
-defaults write com.apple.Safari UniversalSearchEnabled -bool false
-defaults write com.apple.Safari SuppressSearchSuggestions -bool true
+# Initialize Safari preferences if needed
+setup_safari_prefs
+
+# Privacy: don't send search queries to Apple
+# Note: Safari settings may require Safari to be closed first
+killall "Safari" 2>/dev/null
+# Try writing to both current user and all users domains
+defaults write com.apple.Safari UniversalSearchEnabled -bool false 2>/dev/null || {
+    echo "Warning: Could not set Safari UniversalSearchEnabled (Safari may need to be launched first)"
+    # Create Safari preferences directory if it doesn't exist
+    mkdir -p ~/Library/Preferences
+}
+defaults write com.apple.Safari SuppressSearchSuggestions -bool true 2>/dev/null || {
+    echo "Warning: Could not set Safari SuppressSearchSuggestions (Safari may need to be launched first)"
+}
 
 # Press Tab to highlight each item on a web page
-defaults write com.apple.Safari WebKitTabToLinksPreferenceKey -bool true
-defaults write com.apple.Safari com.apple.Safari.ContentPageGroupIdentifier.WebKit2TabsToLinks -bool true
+defaults write com.apple.Safari WebKitTabToLinksPreferenceKey -bool true 2>/dev/null || echo "Warning: Could not set Safari WebKitTabToLinksPreferenceKey (Safari may need to be launched first)"
+defaults write com.apple.Safari com.apple.Safari.ContentPageGroupIdentifier.WebKit2TabsToLinks -bool true 2>/dev/null || echo "Warning: Could not set Safari WebKit2TabsToLinks (Safari may need to be launched first)"
 
 # Show the full URL in the address bar (note: this still hides the scheme)
-defaults write com.apple.Safari ShowFullURLInSmartSearchField -bool true
+defaults write com.apple.Safari ShowFullURLInSmartSearchField -bool true 2>/dev/null || echo "Warning: Could not set Safari ShowFullURLInSmartSearchField (Safari may need to be launched first)"
 
-# Set Safari’s home page to `about:blank` for faster loading
-defaults write com.apple.Safari HomePage -string "about:blank"
+# Set Safari's home page to `about:blank` for faster loading
+defaults write com.apple.Safari HomePage -string "about:blank" 2>/dev/null || echo "Warning: Could not set Safari HomePage (Safari may need to be launched first)"
 
-# Prevent Safari from opening ‘safe’ files automatically after downloading
-defaults write com.apple.Safari AutoOpenSafeDownloads -bool false
+# Prevent Safari from opening 'safe' files automatically after downloading
+defaults write com.apple.Safari AutoOpenSafeDownloads -bool false 2>/dev/null || echo "Warning: Could not set Safari AutoOpenSafeDownloads (Safari may need to be launched first)"
 
 # Allow hitting the Backspace key to go to the previous page in history
-#defaults write com.apple.Safari com.apple.Safari.ContentPageGroupIdentifier.WebKit2BackspaceKeyNavigationEnabled -bool true
+#defaults write com.apple.Safari com.apple.Safari.ContentPageGroupIdentifier.WebKit2BackspaceKeyNavigationEnabled -bool true 2>/dev/null || echo "Warning: Could not set Safari WebKit2BackspaceKeyNavigationEnabled"
 
-# Hide Safari’s bookmarks bar by default
-defaults write com.apple.Safari ShowFavoritesBar -bool false
+# Hide Safari's bookmarks bar by default
+defaults write com.apple.Safari ShowFavoritesBar -bool false 2>/dev/null || echo "Warning: Could not set Safari ShowFavoritesBar (Safari may need to be launched first)"
 
-# Hide Safari’s sidebar in Top Sites
-defaults write com.apple.Safari ShowSidebarInTopSites -bool false
+# Hide Safari's sidebar in Top Sites
+defaults write com.apple.Safari ShowSidebarInTopSites -bool false 2>/dev/null || echo "Warning: Could not set Safari ShowSidebarInTopSites (Safari may need to be launched first)"
 
-# Disable Safari’s thumbnail cache for History and Top Sites
-defaults write com.apple.Safari DebugSnapshotsUpdatePolicy -int 2
+# Disable Safari's thumbnail cache for History and Top Sites
+defaults write com.apple.Safari DebugSnapshotsUpdatePolicy -int 2 2>/dev/null || echo "Warning: Could not set Safari DebugSnapshotsUpdatePolicy (Safari may need to be launched first)"
 
-# Enable Safari’s debug menu
-defaults write com.apple.Safari IncludeInternalDebugMenu -bool true
+# Enable Safari's debug menu
+defaults write com.apple.Safari IncludeInternalDebugMenu -bool true 2>/dev/null || echo "Warning: Could not set Safari IncludeInternalDebugMenu (Safari may need to be launched first)"
 
-# Make Safari’s search banners default to Contains instead of Starts With
-defaults write com.apple.Safari FindOnPageMatchesWordStartsOnly -bool false
+# Make Safari's search banners default to Contains instead of Starts With
+defaults write com.apple.Safari FindOnPageMatchesWordStartsOnly -bool false 2>/dev/null || echo "Warning: Could not set Safari FindOnPageMatchesWordStartsOnly (Safari may need to be launched first)"
 
-# Remove useless icons from Safari’s bookmarks bar
-defaults write com.apple.Safari ProxiesInBookmarksBar "()"
+# Remove useless icons from Safari's bookmarks bar
+defaults write com.apple.Safari ProxiesInBookmarksBar "()" 2>/dev/null || echo "Warning: Could not set Safari ProxiesInBookmarksBar (Safari may need to be launched first)"
 
 # Enable the Develop menu and the Web Inspector in Safari
-defaults write com.apple.Safari IncludeDevelopMenu -bool true
-defaults write com.apple.Safari WebKitDeveloperExtrasEnabledPreferenceKey -bool true
-defaults write com.apple.Safari com.apple.Safari.ContentPageGroupIdentifier.WebKit2DeveloperExtrasEnabled -bool true
+defaults write com.apple.Safari IncludeDevelopMenu -bool true 2>/dev/null || echo "Warning: Could not set Safari IncludeDevelopMenu (Safari may need to be launched first)"
+defaults write com.apple.Safari WebKitDeveloperExtrasEnabledPreferenceKey -bool true 2>/dev/null || echo "Warning: Could not set Safari WebKitDeveloperExtrasEnabledPreferenceKey (Safari may need to be launched first)"
+defaults write com.apple.Safari com.apple.Safari.ContentPageGroupIdentifier.WebKit2DeveloperExtrasEnabled -bool true 2>/dev/null || echo "Warning: Could not set Safari WebKit2DeveloperExtrasEnabled (Safari may need to be launched first)"
 
 # Add a context menu item for showing the Web Inspector in web views
 defaults write NSGlobalDomain WebKitDeveloperExtras -bool true
@@ -524,7 +586,11 @@ defaults write com.apple.mail SpellCheckingBehavior -string "NoSpellCheckingEnab
 # Disable Spotlight indexing for any volume that gets mounted and has not yet
 # been indexed before.
 # Use `sudo mdutil -i off "/Volumes/foo"` to stop indexing any volume.
-sudo defaults write /.Spotlight-V100/VolumeConfiguration Exclusions -array "/Volumes"
+if sudo test -d /.Spotlight-V100; then
+    sudo defaults write /.Spotlight-V100/VolumeConfiguration Exclusions -array "/Volumes" 2>/dev/null || echo "Warning: Could not set Spotlight VolumeConfiguration (directory may not exist yet)"
+else
+    echo "Info: Spotlight VolumeConfiguration directory not found - this is normal on fresh systems"
+fi
 # Change indexing order and disable some search results
 # Yosemite-specific search results (remove them if your are using OS X 10.9 or older):
 #   MENU_DEFINITION
@@ -653,7 +719,8 @@ defaults write com.googlecode.iterm2 PromptOnQuit -bool false
 defaults write com.apple.TimeMachine DoNotOfferNewDisksForBackup -bool true
 
 # Disable local Time Machine backups
-hash tmutil &> /dev/null && sudo tmutil disablelocal
+# Note: disablelocal is deprecated and no longer needed in modern macOS
+# hash tmutil > /dev/null 2>&1 && sudo tmutil disablelocal
 
 ###############################################################################
 # Activity Monitor                                                            #
@@ -673,16 +740,18 @@ defaults write com.apple.ActivityMonitor SortColumn -string "CPUUsage"
 defaults write com.apple.ActivityMonitor SortDirection -int 0
 
 ###############################################################################
-# Address Book, Dashboard, iCal, TextEdit, and Disk Utility                   #
+# Contacts, Calendar, TextEdit, and Disk Utility                             #
 ###############################################################################
 
-# Enable the debug menu in Address Book
-defaults write com.apple.addressbook ABShowDebugMenu -bool true
+# Enable the debug menu in Contacts (formerly Address Book)
+# Note: Contacts app may need to be closed first
+killall "Contacts" 2>/dev/null
+defaults write com.apple.AddressBook ABShowDebugMenu -bool true 2>/dev/null || echo "Warning: Could not set AddressBook ABShowDebugMenu (Contacts may need to be launched first)"
 
-# Enable Dashboard dev mode (allows keeping widgets on the desktop)
-defaults write com.apple.dashboard devmode -bool true
+# Dashboard was removed in macOS Big Sur - this setting is no longer needed
+# defaults write com.apple.dashboard devmode -bool true
 
-# Enable the debug menu in iCal (pre-10.8)
+# Enable the debug menu in Calendar (formerly iCal, pre-10.8)
 defaults write com.apple.iCal IncludeDebugMenu -bool true
 
 # Use plain text mode for new TextEdit documents
@@ -774,7 +843,7 @@ defaults write com.irradiatedsoftware.SizeUp ShowPrefsOnNextStart -bool false
 ###############################################################################
 
 # Install Sublime Text settings
-cp -r init/Preferences.sublime-settings ~/Library/Application\ Support/Sublime\ Text*/Packages/User/Preferences.sublime-settings 2> /dev/null
+cp -r "${HOME}/init/Preferences.sublime-settings" ~/Library/Application\ Support/Sublime\ Text*/Packages/User/Preferences.sublime-settings 2> /dev/null
 
 ###############################################################################
 # Transmission.app                                                            #
@@ -852,10 +921,10 @@ defaults write com.divisiblebyzero.Spectacle UndoLastMove -data 62706c6973743030
 # Kill affected applications                                                  #
 ###############################################################################
 
-for app in "Activity Monitor" "Address Book" "Calendar" "Contacts" "cfprefsd" \
+for app in "Activity Monitor" "Calendar" "Contacts" "cfprefsd" \
     "Dock" "Finder" "Google Chrome" "Google Chrome Canary" "Mail" "Messages" \
     "Opera" "Safari" "SizeUp" "Spectacle" "SystemUIServer" \
-    "Transmission" "Twitter" "iCal"; do
+    "Transmission" "Twitter"; do
     killall "${app}" > /dev/null 2>&1
 done
 echo "Done. Note that some of these changes require a logout/restart of your OS to take effect.  At a minimum, be sure to restart your Terminal."
