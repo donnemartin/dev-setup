@@ -1,0 +1,26 @@
+{
+  "name": "dev-setup",
+  "description": "Mac OS X development environment setup scripts and dotfiles",
+  "context": {
+    "project_type": "shell_scripts",
+    "languages": ["bash", "shell"],
+    "purpose": "Automated setup scripts for macOS development environment including Homebrew packages, Python data science tools, AWS CLI, and system preferences"
+  },
+  "preferences": {
+    "coding_style": {
+      "shell": {
+        "shebang": "#!/usr/bin/env bash",
+        "use_functions": true,
+        "error_handling": "set -e for critical scripts"
+      }
+    }
+  },
+  "key_files": {
+    "bootstrap": "bootstrap.sh - Main setup orchestrator",
+    "homebrew": "brew.sh - Homebrew package installation",
+    "macos": "osx.sh - macOS system preferences",
+    "python": "pydata.sh - Python data science stack",
+    "aws": "aws.sh - AWS CLI and tools",
+    "dotfiles": "Various dotfiles (.bash_profile, .vimrc, .gitconfig, etc.)"
+  }
+}
